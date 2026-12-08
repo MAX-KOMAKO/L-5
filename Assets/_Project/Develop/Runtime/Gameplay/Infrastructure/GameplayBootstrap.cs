@@ -12,13 +12,17 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Infrastructure
 {
     public class GameplayBootstrap : SceneBootstrap
     {
-        private DIContainer _container;
-        private GameplayInputArgs _inputArgs;
-
-        private WalletService _walletService;
+        private const KeyCode RestartKey = KeyCode.R;
+        private const KeyCode MainMenuKey = KeyCode.F;
 
         [SerializeField] private TestGameplay _testGameplay;
+
+        private DIContainer _container;
+        private GameplayInputArgs _inputArgs;
+        private WalletService _walletService;
         private EntitiesLifeContext _entitiesLifeContext;
+
+        private bool _isRunning;
 
         public override void ProcessRegistrations(DIContainer container, IInputSceneArgs sceneArgs = null)
         {
@@ -52,17 +56,26 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Infrastructure
             Debug.Log("Старт геймплейной сцены");
 
             _testGameplay.Run();
+            _isRunning = true;
         }
 
         private void Update()
         {
-            _entitiesLifeContext?.Update(Time.deltaTime);
+            if (_isRunning == false)
+                return;
 
-            if (Input.GetKeyDown(KeyCode.F))
+            if (Input.GetKeyDown(RestartKey))
             {
-                SceneSwitcherService sceneSwitcherService = _container.Resolve<SceneSwitcherService>();
-                ICoroutinesPerformer coroutinesPerformer = _container.Resolve<ICoroutinesPerformer>();
-                coroutinesPerformer.StartPerform(sceneSwitcherService.ProcessSwitchTo(Scenes.MainMenu));
+                RestartLevel();
+                return;
+            }
+
+            _entitiesLifeContext.Update(Time.deltaTime);
+
+            if (Input.GetKeyDown(MainMenuKey))
+            {
+                SwitchScene(Scenes.MainMenu);
+                return;
             }
 
             if (Input.GetKeyDown(KeyCode.Alpha1))
@@ -79,6 +92,21 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Infrastructure
                     Debug.Log("Золота осталось: " + _walletService.GetCurrency(CurrencyTypes.Gold).Value);
                 }
             }
+        }
+
+        private void RestartLevel() => SwitchScene(Scenes.Gameplay, _inputArgs);
+
+        private void SwitchScene(string sceneName, IInputSceneArgs sceneArguments = null)
+        {
+            if (_isRunning == false)
+                return;
+
+            _isRunning = false;
+            _testGameplay.enabled = false;
+
+            SceneSwitcherService sceneSwitcherService = _container.Resolve<SceneSwitcherService>();
+            ICoroutinesPerformer coroutinesPerformer = _container.Resolve<ICoroutinesPerformer>();
+            coroutinesPerformer.StartPerform(sceneSwitcherService.ProcessSwitchTo(sceneName, sceneArguments));
         }
     }
 }

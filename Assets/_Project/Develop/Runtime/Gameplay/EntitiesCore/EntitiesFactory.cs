@@ -3,20 +3,41 @@ using Assets._Project.Develop.Runtime.Gameplay.Features.ApplyDamage;
 using Assets._Project.Develop.Runtime.Gameplay.Features.Attack;
 using Assets._Project.Develop.Runtime.Gameplay.Features.Attack.Shoot;
 using Assets._Project.Develop.Runtime.Gameplay.Features.ContactTakeDamage;
+using Assets._Project.Develop.Runtime.Gameplay.Features.EnergyFeature;
 using Assets._Project.Develop.Runtime.Gameplay.Features.LifeCycle;
 using Assets._Project.Develop.Runtime.Gameplay.Features.MovementFeature;
 using Assets._Project.Develop.Runtime.Gameplay.Features.Sensors;
+using Assets._Project.Develop.Runtime.Gameplay.Features.AreaDamageFeature;
+using Assets._Project.Develop.Runtime.Gameplay.Features.TeleportFeature;
 using Assets._Project.Develop.Runtime.Infrastructure.DI;
 using Assets._Project.Develop.Runtime.Utilities;
 using Assets._Project.Develop.Runtime.Utilities.Conditions;
 using Assets._Project.Develop.Runtime.Utilities.Reactive;
+using System;
 using UnityEngine;
 
 namespace Assets._Project.Develop.Runtime.Gameplay.EntitiesCore
 {
     public class EntitiesFactory
     {
+        private const string TeleporterPrefabPath = "Entities/Teleporter";
+        private const string TeleporterSpawnPositionError = "Координаты появления Teleporter должны быть конечными числами.";
+
+        private const float TeleporterMaxHealth = 100f;
+        private const float TeleporterDeathDuration = 2f;
+
+        private const float TeleporterMaxEnergy = 100f;
+        private const float EnergyRegenerationInterval = 2f;
+        private const float EnergyRegenerationFraction = 0.1f;
+
+        private const float TeleportRadius = 5f;
+        private const float TeleportEnergyCost = 25f;
+        private const float TeleporterAreaDamage = 50f;
+        private const float TeleporterAreaDamageRadius = 3f;
+        private const int TeleporterAreaDamageMask = Physics.AllLayers;
+
         private readonly DIContainer _container;
+
         private readonly EntitiesLifeContext _entitiesLifeContext;
         private readonly CollidersRegistryService _collidersRegistryService;
         private readonly MonoEntitiesFactory _monoEntitiesFactory;
@@ -184,6 +205,58 @@ namespace Assets._Project.Develop.Runtime.Gameplay.EntitiesCore
             return entity;
         }
 
+        public Entity CreateTeleporter(Vector3 position)
+        {
+            if (float.IsFinite(position.x) == false ||
+                float.IsFinite(position.y) == false ||
+                float.IsFinite(position.z) == false)
+                throw new ArgumentOutOfRangeException(nameof(position), position, TeleporterSpawnPositionError);
+
+            Entity entity = CreateEmpty();
+
+            _monoEntitiesFactory.Create(entity, position, TeleporterPrefabPath);
+
+            entity
+                .AddMaxHealth(new ReactiveVariable<float>(TeleporterMaxHealth))
+                .AddCurrentHealth(new ReactiveVariable<float>(TeleporterMaxHealth))
+                .AddIsDead()
+                .AddInDeathProcess()
+                .AddDeathProcessInitialTime(new ReactiveVariable<float>(TeleporterDeathDuration))
+                .AddDeathProcessCurrentTime()
+                .AddTakeDamageRequest()
+                .AddTakeDamageEvent()
+                .AddMaxEnergy(new ReactiveVariable<float>(TeleporterMaxEnergy))
+                .AddCurrentEnergy(new ReactiveVariable<float>(TeleporterMaxEnergy))
+                .AddEnergyRegenerationInitialTime(new ReactiveVariable<float>(EnergyRegenerationInterval))
+                .AddEnergyRegenerationCurrentTime()
+                .AddEnergyRegenerationFraction(new ReactiveVariable<float>(EnergyRegenerationFraction))
+                .AddTeleportRadius(new ReactiveVariable<float>(TeleportRadius))
+                .AddTeleportEnergyCost(new ReactiveVariable<float>(TeleportEnergyCost))
+                .AddTeleportRequest()
+                .AddTeleportEvent()
+                .AddAreaDamageRequest()
+                .AddAreaDamage(new ReactiveVariable<float>(TeleporterAreaDamage))
+                .AddAreaDamageRadius(new ReactiveVariable<float>(TeleporterAreaDamageRadius))
+                .AddAreaDamageMask(TeleporterAreaDamageMask);
+
+            AddTeleporterConditions(entity);
+
+            entity
+                .AddSystem(new ApplyDamageSystem())
+                .AddSystem(new DeathSystem())
+                .AddSystem(new DisableCollidersOnDeathSystem())
+                .AddSystem(new DeathProcessTimerSystem())
+                .AddSystem(new EnergyRegenerationSystem())
+                .AddSystem(new TeleportSystem())
+                .AddSystem(new TeleportDamageTriggerSystem())
+                .AddSystem(new AreaDamageSystem(_collidersRegistryService))
+                .AddSystem(new SelfReleaseSystem(_entitiesLifeContext));
+
+            _entitiesLifeContext.Add(entity);
+
+            return entity;
+        }
+
         public Entity CreateProjectile(Vector3 position, Vector3 direction, float damage)
         {
             Entity entity = CreateEmpty();
@@ -236,6 +309,35 @@ namespace Assets._Project.Develop.Runtime.Gameplay.EntitiesCore
             _entitiesLifeContext.Add(entity);
 
             return entity;
+        }
+
+        private static void AddTeleporterConditions(Entity entity)
+        {
+            ICompositeCondition mustDie = new CompositeCondition()
+                .Add(new FuncCondition(() => entity.CurrentHealth.Value <= 0));
+
+            ICompositeCondition mustSelfRelease = new CompositeCondition()
+                .Add(new FuncCondition(() => entity.IsDead.Value))
+                .Add(new FuncCondition(() => entity.InDeathProcess.Value == false));
+
+            ICompositeCondition canApplyDamage = new CompositeCondition()
+                .Add(new FuncCondition(() => entity.IsDead.Value == false));
+
+            ICompositeCondition canRegenerateEnergy = new CompositeCondition()
+                .Add(new FuncCondition(() => entity.IsDead.Value == false))
+                .Add(new FuncCondition(() => entity.MustDie.Evaluate() == false));
+
+            ICompositeCondition canTeleport = new CompositeCondition()
+                .Add(new FuncCondition(() => entity.IsDead.Value == false))
+                .Add(new FuncCondition(() => entity.MustDie.Evaluate() == false))
+                .Add(new FuncCondition(() => entity.CurrentEnergy.Value >= entity.TeleportEnergyCost.Value));
+
+            entity
+                .AddMustDie(mustDie)
+                .AddMustSelfRelease(mustSelfRelease)
+                .AddCanApplyDamage(canApplyDamage)
+                .AddCanRegenerateEnergy(canRegenerateEnergy)
+                .AddCanTeleport(canTeleport);
         }
 
         private Entity CreateEmpty() => new Entity();
