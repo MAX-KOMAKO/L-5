@@ -115,7 +115,7 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Features.EnergyFeature
             if (float.IsFinite(maxEnergy) == false || maxEnergy < 0)
                 return nameof(Entity.MaxEnergy);
 
-            if (float.IsFinite(currentEnergy) == false || currentEnergy < 0)
+            if (float.IsFinite(currentEnergy) == false || currentEnergy < 0 || currentEnergy > maxEnergy)
                 return nameof(Entity.CurrentEnergy);
 
             if (float.IsFinite(timer) == false || timer < 0)

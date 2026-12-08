@@ -37,12 +37,15 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Features.AreaDamageFeature
             _mask = entity.AreaDamageMaskC;
             _damage = entity.AreaDamage;
             _damageRadius = entity.AreaDamageRadius;
+
+            ValidateParameters(_damage.Value, _damageRadius.Value, _mask.Value);
+
             _requestSubscription = entity.AreaDamageRequest.Subscribe(OnAreaDamageRequest);
         }
 
         public void OnDispose()
         {
-            _requestSubscription.Dispose();
+            _requestSubscription?.Dispose();
         }
 
         private void OnAreaDamageRequest(Vector3 position)
@@ -55,14 +58,7 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Features.AreaDamageFeature
             if (float.IsFinite(position.x) == false || float.IsFinite(position.y) == false || float.IsFinite(position.z) == false)
                 throw new ArgumentOutOfRangeException(nameof(position), position, InvalidCenterMessage);
 
-            if (float.IsFinite(damage) == false || damage < 0)
-                throw new ArgumentOutOfRangeException(nameof(damage), damage, InvalidDamageMessage);
-
-            if (float.IsFinite(damageRadius) == false || damageRadius <= 0)
-                throw new ArgumentOutOfRangeException(nameof(damageRadius), damageRadius, InvalidRadiusMessage);
-
-            if (mask.value == 0)
-                throw new ArgumentOutOfRangeException(nameof(mask), mask.value, EmptyMaskMessage);
+            ValidateParameters(damage, damageRadius, mask);
 
             Physics.SyncTransforms();
             Collider[] colliders = Physics.OverlapSphere(position, damageRadius, mask, TriggerPolicy);
@@ -78,6 +74,18 @@ namespace Assets._Project.Develop.Runtime.Gameplay.Features.AreaDamageFeature
                 if (damagedEntities.Add(target))
                     target.TakeDamageRequest.Invoke(damage);
             }
+        }
+
+        private static void ValidateParameters(float damage, float damageRadius, LayerMask mask)
+        {
+            if (float.IsFinite(damage) == false || damage < 0)
+                throw new ArgumentOutOfRangeException(nameof(damage), damage, InvalidDamageMessage);
+
+            if (float.IsFinite(damageRadius) == false || damageRadius <= 0)
+                throw new ArgumentOutOfRangeException(nameof(damageRadius), damageRadius, InvalidRadiusMessage);
+
+            if (mask.value == 0)
+                throw new ArgumentOutOfRangeException(nameof(mask), mask.value, EmptyMaskMessage);
         }
     }
 }
